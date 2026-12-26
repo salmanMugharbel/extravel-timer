@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:">
+<link rel="icon" href="data:,">
+<title>Ex Travel</title>
+<style>
+  :root { --bg: #12355b; }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; min-height: 100dvh; background: var(--bg); color: #fff; text-align: center;
+    font-family: system-ui, -apple-system, Roboto, "Segoe UI", Arial, sans-serif;
+    display: flex; flex-direction: column; padding: 20px; }
+  body.soon { --bg: #8a4100; }
+  body.late { --bg: #a31515; }
+  header { font-size: 18px; font-weight: 600; }
+  main { flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 14px; }
+  p { margin: 0; font-size: 22px; line-height: 1.4; overflow-wrap: anywhere; }
+  #time { font-size: min(27vw, 180px); font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; direction: ltr; }
+  #time.long { font-size: min(20vw, 140px); }
+  #end { font-size: 26px; font-weight: 600; }
+  #note { font-size: 16px; }
+  nav { display: flex; justify-content: center; gap: 8px; flex-wrap: wrap; }
+  button { min-width: 56px; min-height: 48px; border: 2px solid #fff; border-radius: 10px; background: transparent;
+    color: #fff; font: inherit; font-size: 16px; cursor: pointer; }
+  button[aria-pressed="true"] { background: #fff; color: #12355b; }
+  button:focus-visible { outline: 3px solid #ffd54f; outline-offset: 2px; }
+</style>
+</head>
+<body>
+<header>Ex Travel</header>
+<main>
+  <p id="vehicle"></p>
+  <p id="label"></p>
+  <div id="time" role="timer" aria-live="off"></div>
+  <p id="end"></p>
+  <p id="status" role="status"></p>
+  <p id="note"></p>
+</main>
+<nav aria-label="Language"></nav>
+<script>
+// The end time comes from the part of the link after "#". Browsers never send that part to a server.
+const TEXT = {
+  ru: { name: "Рус", v: "Снегоход", left: "Осталось", late: "Время вышло", end: "Вернуться до", back: "Пожалуйста, вернитесь на базу.",
+        soon: "Осталось меньше 5 минут. Пора возвращаться.", note: "Остановитесь, прежде чем смотреть на телефон. Если вы продлили катание, попросите новый QR-код.", bad: "Отсканируйте QR-код у сотрудника проката." },
+  kk: { name: "Қаз", v: "Қар көлігі", left: "Қалған уақыт", late: "Уақыт бітті", end: "Қайту уақыты", back: "Базаға оралыңыз.",
+        soon: "5 минуттан аз қалды. Қайтатын уақыт болды.", note: "Телефонға қарамас бұрын тоқтаңыз. Уақытты ұзартсаңыз, жаңа QR-код сұраңыз.", bad: "Прокат қызметкеріндегі QR-кодты сканерлеңіз." },
+  en: { name: "Eng", v: "Snowmobile", left: "Time left", late: "Time is up", end: "Return by", back: "Please return to the base.",
+        soon: "Less than 5 minutes left. Time to head back.", note: "Stop before you look at your phone. If you extend your ride, ask for a new QR code.", bad: "Please scan the QR code shown by the rental staff." },
+  ar: { name: "عربي", v: "دراجة الثلج", left: "الوقت المتبقي", late: "انتهى الوقت", end: "العودة قبل الساعة", back: "يرجى العودة إلى نقطة الانطلاق.",
+        soon: "بقي أقل من 5 دقائق. حان وقت العودة.", note: "توقف قبل النظر إلى الهاتف. إذا مددت وقتك، فاطلب رمز QR جديدًا.", bad: "يرجى مسح رمز QR لدى موظف التأجير." }
+};
+const $ = id => document.getElementById(id);
+let lang = (navigator.languages || []).map(l => l.slice(0, 2)).find(l => TEXT[l]) || "en";
+let ride = null, state = "";
+
+function read() {
+  const p = new URLSearchParams(location.hash.slice(1));
+  const end = parseInt(p.get("e"), 36) * 1000;
+  const vehicle = (p.get("v") || "").slice(0, 60);
+  // Ignore broken links and end times more than two days away.
+  ride = vehicle && Math.abs(end - Date.now()) < 2 * 864e5 ? { end, vehicle } : null;
+  state = "";
+  draw();
+}
+
+function draw() {
+  const t = TEXT[lang];
+  document.documentElement.lang = lang;
+  document.documentElement.dir = lang === "ar" ? "rtl" : "ltr";
+  if (!ride) {
+    document.body.className = "";
+    for (const id of ["vehicle", "label", "time", "end", "note"]) $(id).textContent = "";
+    $("status").textContent = t.bad;
+    return;
+  }
+  const diff = ride.end - Date.now(), late = diff <= 0;
+  const s = late ? Math.floor(-diff / 1000) : Math.ceil(diff / 1000);
+  const two = n => String(n).padStart(2, "0"), h = Math.floor(s / 3600);
+  const clock = (h ? h + ":" + two(Math.floor(s / 60) % 60) : two(Math.floor(s / 60))) + ":" + two(s % 60);
+  const now = late ? "late" : diff <= 3e5 ? "soon" : "ok";
+  $("vehicle").textContent = t.v + " \u2066№" + ride.vehicle + "\u2069"; // keeps the number readable in Arabic
+  $("label").textContent = late ? t.late : t.left;
+  $("time").textContent = (late ? "+" : "") + clock;
+  $("time").className = h || late ? "long" : "";
+  // Almaty time, even when the guest's phone still uses the home time zone.
+  $("end").textContent = t.end + " " + new Date(ride.end).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Almaty" });
+  $("note").textContent = t.note;
+  const message = late ? t.back : now === "soon" ? t.soon : "";
+  if ($("status").textContent !== message) $("status").textContent = message;
+  document.body.className = now;
+  document.title = $("time").textContent + " Ex Travel";
+  if (state && state !== now && navigator.vibrate) navigator.vibrate([400, 200, 400]);
+  state = now;
+}
+
+for (const code in TEXT) {
+  const b = document.createElement("button");
+  b.textContent = TEXT[code].name;
+  b.lang = code;
+  b.onclick = () => { lang = code; draw(); mark(); };
+  b.dataset.code = code;
+  document.querySelector("nav").append(b);
+}
+function mark() { document.querySelectorAll("nav button").forEach(b => b.setAttribute("aria-pressed", b.dataset.code === lang)); }
+mark();
+addEventListener("hashchange", read);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) draw(); });
+read();
+setInterval(draw, 250);
+</script>
+</body>
+</html>
